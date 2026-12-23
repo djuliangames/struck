@@ -108,11 +108,14 @@ export class View {
     ctx.drawImage(this.still, 0, 0);
     this.toTableUnits(ctx);
     for (const drum of drums) {
-      if (!drum.moving) continue;
+      if (!drum.sand) continue;
       const { h, nx, ny, x0, y0 } = drum.skin;
+      const { canvas } = drum.sand, k = this.scale * this.ratio;
+      drum.sand.paint(k, this.ratio);
       ctx.save();
       ctx.clip(drum.path);
-      ctx.drawImage(drum.relief, x0 - h / 2, y0 - h / 2, nx * h, ny * h);
+      if (drum.moving) ctx.drawImage(drum.relief, x0 - h / 2, y0 - h / 2, nx * h, ny * h);
+      ctx.drawImage(canvas, drum.box.x0, drum.box.y0, canvas.width / k, canvas.height / k);
       ctx.restore();
     }
     ctx.lineJoin = ctx.lineCap = 'round';

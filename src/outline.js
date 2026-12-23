@@ -33,7 +33,7 @@ export function outlineFromStroke(stroke) {
     const a = stroke[i - 1] ?? p, b = stroke[i + 1] ?? p;
     return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4];
   });
-  let slack = 0.8, points;
+  let slack = 0.6, points;
   do {
     points = simplify(smooth, slack);
     slack *= 1.3;

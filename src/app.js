@@ -1,4 +1,6 @@
 import { Drum } from './drum.js';
+import { Sand } from './sand.js';
+import { Partials } from './partials.js';
 import { Speaker } from './audio.js';
 import { SolverPool } from './solver-pool.js';
 import { View } from './view.js';
@@ -6,9 +8,11 @@ import { outlineFromStroke } from './outline.js';
 import { DEFAULT_TUNING, noteName } from './physics.js';
 
 const MAX_DRUMS = 16;
+const BOW = 3;
 const $ = (id) => document.getElementById(id);
 
 const view = new View($('table'));
+const strip = new Partials($('partials'));
 const speaker = new Speaker();
 const pool = new SolverPool();
 const tuning = { ...DEFAULT_TUNING };
@@ -18,6 +22,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let drums = [];
 let chosen = null;
 let past = []; // earlier tables, for undo
+let bowing = null; // { drum, mode } while one partial is held
 let frame = 0;
 let lastTime = 0;
 
@@ -28,6 +33,7 @@ function setTable(next, { remember = true } = {}) {
   for (const drum of drums) if (!next.includes(drum)) speaker.send({ type: 'remove', id: drum.id });
   const added = next.filter((drum) => !drums.includes(drum));
   drums = next;
+  if (bowing && !drums.includes(bowing.drum)) letGo();
   for (const drum of added) if (drum.skin) sendTuning(drum); else solve(drum);
   if (!drums.includes(chosen)) chosen = drums.at(-1) ?? null;
   $('undo').disabled = !past.length;
@@ -38,6 +44,8 @@ function setTable(next, { remember = true } = {}) {
 function solve(drum) {
   const accept = (skin) => {
     drum.setSkin(skin, tuning);
+    if (drum.sand) drum.sand.reskin();
+    else drum.sand = new Sand(drum, view.scale ** 2);
     if (drums.includes(drum)) { sendTuning(drum); refresh(); }
   };
   pool.solve(drum.poly, 'quick').then(accept).then(() => pool.solve(drum.poly, 'full')).then(accept).catch((error) => {
@@ -70,7 +78,31 @@ function choose(drum) {
 function hit(drum, x, y, force = 1) {
   if (!drum.skin) return;
   speaker.send({ type: 'strike', id: drum.id, levels: drum.strike(x, y, force) });
+  drum.sand.thump(x, y, force);
   choose(drum);
+  animate();
+}
+
+// --- Bowing one partial ---------------------------------------------------
+
+function bow(drum, mode) {
+  if (!drum?.skin || (bowing?.drum === drum && bowing.mode === mode)) return;
+  if (bowing && bowing.drum !== drum) bowing.drum.bow(-1, 0);
+  bowing = { drum, mode };
+  strip.mode = mode;
+  // Higher notes sound louder to the ear, so ease off as they climb.
+  speaker.send({ type: 'bow', id: drum.id, mode, level: BOW * (drum.freq[0] / drum.freq[mode]) ** 0.4 });
+  drum.bow(mode, BOW);
+  showPitch();
+  animate();
+}
+
+function letGo() {
+  if (!bowing) return;
+  speaker.send({ type: 'bow', id: bowing.drum.id, mode: -1, level: 0 });
+  bowing.drum.bow(-1, 0);
+  bowing = null;
+  showPitch();
   animate();
 }
 
@@ -81,9 +113,18 @@ function say(text) {
 }
 
 function showPitch() {
-  const f = chosen?.skin ? chosen.freq[0] : 0;
+  const drum = bowing?.drum ?? chosen;
+  const mode = bowing?.mode ?? 0;
+  const f = drum?.skin ? drum.freq[mode] : 0;
   $('hz').textContent = f ? `${Math.round(f)} Hz` : '';
-  $('name').textContent = f ? `Lowest note ${noteName(f)}` : '';
+  $('name').textContent = f ? (bowing ? `Partial ${mode + 1}, ${noteName(f)}` : `Lowest note ${noteName(f)}`) : '';
+  const bar = $('partials');
+  if (!chosen?.skin) return bar.setAttribute('aria-disabled', 'true');
+  strip.mode = Math.min(strip.mode, strip.count(chosen) - 1);
+  bar.removeAttribute('aria-disabled');
+  bar.setAttribute('aria-valuemax', strip.count(chosen));
+  bar.setAttribute('aria-valuenow', strip.mode + 1);
+  bar.setAttribute('aria-valuetext', `Partial ${strip.mode + 1}, ${Math.round(chosen.freq[strip.mode])} hertz`);
 }
 
 function refresh() {
@@ -155,6 +196,35 @@ function finishStroke(stroke) {
   say('');
 }
 
+const bar = $('partials');
+let bowTimer = 0;
+
+bar.addEventListener('pointerdown', (event) => {
+  if (event.button || !chosen?.skin) return;
+  speaker.wake();
+  clearTimeout(bowTimer);
+  bar.setPointerCapture(event.pointerId);
+  bow(chosen, strip.nearest(chosen, event.clientX));
+});
+bar.addEventListener('pointermove', (event) => {
+  if (bar.hasPointerCapture(event.pointerId) && bowing) bow(bowing.drum, strip.nearest(bowing.drum, event.clientX));
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  bar.addEventListener(type, () => { speaker.wake(); letGo(); });
+}
+bar.addEventListener('keydown', (event) => {
+  if (!chosen?.skin) return;
+  const last = strip.count(chosen) - 1;
+  const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, Home: -last, End: last, ' ': 0, Enter: 0 }[event.key];
+  if (step === undefined) return;
+  event.preventDefault();
+  speaker.wake();
+  bow(chosen, Math.max(0, Math.min(last, strip.mode + step)));
+  clearTimeout(bowTimer);
+  bowTimer = setTimeout(letGo, 2500);
+});
+bar.addEventListener('blur', letGo);
+
 $('undo').addEventListener('click', () => {
   const before = past.pop();
   if (before) setTable(before, { remember: false });
@@ -188,8 +258,11 @@ function tick(now) {
     if (moving) busy = true;
     drum.moving = moving && !calm.matches;
     if (drum.moving) drum.shade();
+    if (drum.sand.pour(dt, calm.matches)) busy = true;
+    if (moving) drum.sand.step(dt);
   }
   view.draw(drums, [...pointers.values()].flatMap((p) => (p.stroke ? [p.stroke] : [])));
+  strip.draw(bowing?.drum ?? chosen);
   frame = busy ? requestAnimationFrame(tick) : 0;
 }
 
@@ -207,4 +280,4 @@ function starterDrum() {
 
 setTable([starterDrum()], { remember: false });
 say('Tap the drum. Draw a loop beside it to make another.');
-new ResizeObserver(() => { view.fit(drums); refresh(); }).observe(table);
+new ResizeObserver(() => { view.fit(drums); strip.fit(); refresh(); }).observe(table);

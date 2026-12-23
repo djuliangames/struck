@@ -24,6 +24,10 @@
 </main>
 <footer>
   <p id="pitch"><output id="hz"></output><output id="name"></output></p>
+  <div id="strip">
+    <canvas id="partials" tabindex="0" role="slider" aria-label="Partials: sound one frequency of the chosen drum" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"></canvas>
+    <p>Hold a line to sound one partial and watch the sand.</p>
+  </div>
   <label>Tension <input id="tension" type="range" min="-12" max="12" step="1" value="0"></label>
   <label>Ring <input id="ring" type="range" min="-10" max="10" step="1" value="0"></label>
 </footer>
