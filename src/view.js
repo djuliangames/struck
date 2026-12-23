@@ -1,8 +1,6 @@
 // Draws the table. Everything is placed in table units, where the short side of
 // the visible area is 1000, so a drum is the same size and pitch on any screen.
 
-import { isLoop } from './outline.js';
-
 const SHORT_SIDE = 1000;
 // Lacquer by pitch: low drums are dark plum, middle ones vermilion, high ones ochre.
 const LACQUER = [[80, [74, 24, 42]], [150, [150, 42, 26]], [280, [172, 70, 24]], [520, [178, 118, 40]]];
@@ -104,7 +102,7 @@ export class View {
     }
   }
 
-  draw({ drums, lines, chosenLine, strokes, flashes, beat }) {
+  draw({ drums, lines, chosenLine, chosenPoint, editing, strokes, flashes, beat }) {
     const ctx = this.context;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -122,7 +120,7 @@ export class View {
       ctx.restore();
     }
     ctx.lineJoin = ctx.lineCap = 'round';
-    for (const line of lines) this.drawLine(ctx, line, line === chosenLine);
+    for (const line of lines) this.drawLine(ctx, line, line === chosenLine, editing, chosenPoint);
     for (const f of flashes) {
       ctx.globalAlpha = 0.8 * (1 - f.age);
       ctx.strokeStyle = '#f3e6c8';
@@ -136,22 +134,49 @@ export class View {
     for (const stroke of strokes) this.drawStroke(ctx, stroke);
   }
 
-  drawLine(ctx, { poly, hits }, chosen) {
-    ctx.beginPath();
-    for (let i = 0; i < poly.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](poly[i], poly[i + 1]);
+  drawLine(ctx, { poly, hits }, chosen, editing, chosenPoint) {
+    const k = 1 / this.scale;
+    const trace = () => {
+      ctx.beginPath();
+      for (let i = 0; i < poly.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](poly[i], poly[i + 1]);
+      ctx.stroke();
+    };
+    const colour = chosen ? '#f0d9a4' : '#a5bdb2';
     ctx.strokeStyle = 'rgb(0 0 0 / 0.4)';
-    ctx.lineWidth = 5 / this.scale;
-    ctx.stroke();
-    ctx.strokeStyle = chosen ? '#f0d9a4' : '#a5bdb2';
-    ctx.lineWidth = (chosen ? 2.5 : 1.5) / this.scale;
-    ctx.stroke();
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.beginPath();
-    for (const { x, y } of hits) {
-      ctx.moveTo(x, y);
-      ctx.arc(x, y, 3.5 / this.scale, 0, 7);
+    ctx.lineWidth = 5 * k;
+    trace();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = (chosen ? 2.5 : 1.5) * k;
+    trace();
+    if (chosen) {
+      // Square handles on the ends, which can be dragged too.
+      ctx.fillStyle = '#101514';
+      ctx.lineWidth = 2 * k;
+      for (const i of [0, poly.length - 2]) {
+        ctx.fillRect(poly[i] - 5 * k, poly[i + 1] - 5 * k, 10 * k, 10 * k);
+        ctx.strokeRect(poly[i] - 5 * k, poly[i + 1] - 5 * k, 10 * k, 10 * k);
+      }
     }
-    ctx.fill();
+    hits.forEach(({ x, y, drum }, i) => {
+      const picked = chosen && i === chosenPoint;
+      ctx.beginPath();
+      ctx.arc(x, y, (chosen ? 7 : editing ? 5.5 : 3.5) * k, 0, 7);
+      // Hollow: this point is over no drum, so it makes no sound.
+      ctx.fillStyle = picked ? '#f0733f' : drum ? colour : '#101514';
+      ctx.fill();
+      if (!drum || editing) {
+        ctx.strokeStyle = drum ? '#101514' : colour;
+        ctx.lineWidth = 1.5 * k;
+        ctx.stroke();
+      }
+      if (picked) {
+        ctx.strokeStyle = '#ffd9c4';
+        ctx.lineWidth = 2 * k;
+        ctx.beginPath();
+        ctx.arc(x, y, 11 * k, 0, 7);
+        ctx.stroke();
+      }
+    });
   }
 
   /** The mallet head, seen from above: it grows and leaves its shadow as it hops. */
@@ -172,9 +197,9 @@ export class View {
     ctx.fill();
   }
 
-  drawStroke(ctx, stroke) {
-    const loop = stroke.length >= 8 && isLoop(stroke);
-    ctx.strokeStyle = loop ? '#ecdcb9' : '#a5bdb2';
+  drawStroke(ctx, { points: stroke, drum }) {
+    const loop = drum && stroke.length >= 8;
+    ctx.strokeStyle = drum ? '#ecdcb9' : '#a5bdb2';
     ctx.lineWidth = 3 / this.scale;
     ctx.beginPath();
     stroke.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));

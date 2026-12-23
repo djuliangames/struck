@@ -6,13 +6,20 @@ Draw any shape, hit it, and hear what it would really sound like as a drum.
 
 ![Drums of different shapes, scattered with sand, joined by lines that mallets run along](preview.png)
 
-- **Draw a loop** on the empty table to add a drum. Bigger drums sound lower.
-- **Draw a line** and a mallet runs along it, there and back, hitting every drum it
-  crosses. Longer lines take more beats. Hits are pulled to the nearest quarter beat.
+The **Drums / Lines** switch sets what drawing makes.
+
+- **Drums:** draw a loop on the empty table to add one. Bigger drums sound lower.
+- **Lines:** draw a line from anywhere, even inside a drum. A mallet runs along it,
+  there and back, hitting every drum it crosses. Longer lines take more beats. Hits
+  are pulled to the nearest quarter beat.
+- **Mallet points:** tap a line to choose it, then tap it again to add a point. Drag a
+  point or an end to move it, and the line bends to follow. Remove deletes the chosen
+  point, or the line if no point is chosen. A hollow point is over no drum, so it is
+  silent. Until you edit its points, a line finds its own hits as the drums move.
 - **Tap a drum** to hit it. Where you hit changes the sound. Slide for a run of hits.
-- **Drag a drum by its rim** to move it, and change the beat.
+- **Drag a drum by its rim**, with Drums chosen, to move it and change the beat.
 - **Surprise me** makes up a new set of drums and lines.
-- **Hold a line in the strip** at the bottom to ring one frequency by itself and
+- **Hold a tick in the strip** at the bottom to ring one frequency by itself and
   watch the sand find the parts of the skin that stay still.
 - **In tune** tightens or slackens each drum until its lowest note is on one scale.
 - **Record** saves a video with sound. **Share** copies a link that holds the whole

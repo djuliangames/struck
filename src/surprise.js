@@ -65,7 +65,7 @@ export function surprise(width, height, lift = 0, random = Math.random) {
     const stops = shuffle(spots.slice(1)).slice(0, 1 + k % 3);
     if (k !== 1 || stops.length < 2) stops.splice(Math.floor(random() * (stops.length + 1)), 0, spots[0]);
     const through = stops.map(({ r, x, y }) => [x + (random() - 0.5) * r * 0.7, y + (random() - 0.5) * r * 0.7]);
-    lines.push(round(curve(through)));
+    lines.push({ poly: round(curve(through)), marks: null });
   }
   // Slack skins for weight, and a tempo to suit the mood.
   const pick = (list) => list[Math.floor(random() * list.length)];

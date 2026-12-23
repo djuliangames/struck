@@ -68,8 +68,51 @@ test('every surprise fits its table and can be played', () => {
     for (let i = 0; i < 60; i++) {
       const { drums, lines } = surprise(w, h, 0, random);
       assert.ok(drums.length >= 2 && lines.length >= 2);
-      assert.ok(drums.every(canRing) && lines.every(canRun), `${w}x${h} #${i}`);
+      assert.ok(drums.every(canRing) && lines.every((line) => canRun(line.poly)), `${w}x${h} #${i}`);
       for (const p of drums) assert.ok(p.every((v, k) => Math.abs(v) <= (k % 2 ? h : w) / 2 + 2), `${w}x${h} #${i}`);
     }
   }
+});
+
+test('pinning a line keeps every hit where and when it was', () => {
+  const line = new Line([0, 0, 500, 300, 1140, 0]);
+  line.plan(drumAt);
+  const pinned = line.pinned();
+  pinned.plan(drumAt);
+  assert.equal(pinned.marks.length, line.hits.length);
+  pinned.hits.forEach((hit, i) => {
+    assert.ok(Math.hypot(hit.x - line.hits[i].x, hit.y - line.hits[i].y) < 1);
+    assert.equal(hit.beat, line.hits[i].beat);
+  });
+});
+
+test('points can be added, dragged and removed without touching the others', () => {
+  const start = new Line([0, 0, 1140, 0], []);
+  const { line: one } = start.withMark(300);
+  const { line: two, number } = one.withMark(800);
+  assert.equal(number, 1);
+  assert.equal(one.withMark(100).number, 0);
+  const moved = two.bent(two.marks[1], 40, 200);
+  moved.plan(drumAt);
+  assert.deepEqual(moved.hits.map((h) => [h.x, h.y]), [[300, 0], [840, 200]]);
+  assert.deepEqual([...moved.poly.slice(0, 2), ...moved.poly.slice(-2)], [0, 0, 1140, 0]);
+  assert.deepEqual(two.poly, [0, 0, 300, 0, 800, 0, 1140, 0], 'the old line is left alone for undo');
+  assert.equal(moved.withoutMark(0).marks.length, 1);
+  assert.deepEqual(two.bent(0, -50, 10).poly, [-50, 10, 300, 0, 800, 0, 1140, 0]);
+});
+
+test('a point over no drum keeps its beat but is silent', () => {
+  const line = new Line([0, 0, 300, 0, 1140, 0], [1]);
+  line.plan(drumAt);
+  assert.equal(line.hits[0].drum, undefined);
+  assert.equal(line.events.length, 2);
+});
+
+test('crowded points all get a beat of their own', () => {
+  let line = new Line([0, 0, 400, 0], []);
+  for (let i = 0; i < 12; i++) line = line.withMark(150 + i * 2).line;
+  line.plan(drumAt);
+  const beats = line.hits.map((h) => h.beat);
+  assert.equal(new Set(beats).size, 12);
+  assert.ok(beats.every((b, i) => b > 0 && b < line.beats && (!i || b > beats[i - 1])));
 });

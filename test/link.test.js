@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTable, encodeTable } from '../src/link.js';
-import { isLoop, lineFromStroke, outlineFromStroke } from '../src/outline.js';
+import { Line } from '../src/lines.js';
+import { lineFromStroke, outlineFromStroke } from '../src/outline.js';
 import { isPair, layPair } from '../src/pair.js';
 
 const loop = (r, cx = 0, cy = 0) => Array.from({ length: 200 }, (_, i) => [cx + r * Math.cos(i / 32), cy + r * Math.sin(i / 32)]);
@@ -10,7 +11,7 @@ const setup = { tension: -7, ring: 4, tempo: 132, tuned: true };
 
 test('a table survives the trip through a link unchanged', () => {
   const drums = [outlineFromStroke(loop(200)), outlineFromStroke(loop(60, -900, 412))];
-  const lines = [lineFromStroke([[-900, 400], [-200, 90], [150, -300]])];
+  const lines = [{ poly: lineFromStroke([[-900, 400], [-200, 90], [150, -300]]), marks: null }];
   assert.deepEqual(decodeTable('#' + encodeTable({ drums, lines }, setup)), { drums, lines, tuning: setup });
   assert.deepEqual(decodeTable(encodeTable({ drums: [], lines }, setup)).lines, lines);
 });
@@ -54,10 +55,20 @@ test('the pair is recognised on wide and tall tables, also after sharing', () =>
   }
 });
 
-test('a stroke that comes back is a loop, and one that does not is a line', () => {
-  assert.ok(isLoop(loop(200)));
-  assert.ok(isLoop(loop(200).slice(0, 185)));
-  assert.ok(!isLoop(loop(200).slice(0, 110)));
-  assert.ok(!isLoop([[0, 0], [300, 20], [600, 0]]));
+test('a line has to go somewhere', () => {
   assert.equal(lineFromStroke([[0, 0], [40, 0]]), null);
+  assert.ok(lineFromStroke(loop(200)), 'a line may close on itself');
+});
+
+test('points set by hand travel with their line, and bad ones are refused', () => {
+  const line = new Line([0, 0, 400, 0, 800, 100]).withMark(200).line.withMark(600).line;
+  const text = encodeTable({ drums: [], lines: [line] }, setup);
+  assert.deepEqual(decodeTable(text).lines, [{ poly: line.poly, marks: line.marks }]);
+  const silent = encodeTable({ drums: [], lines: [line.withoutMark(0).withoutMark(0)] }, setup);
+  assert.deepEqual(decodeTable(silent).lines[0].marks, []);
+  const head = text.split('~')[0];
+  for (const bad of ['~A', '~AC~AC', '~ACAB', '~ABAB', '~zz', '~<>', '~' + 'AB'.repeat(80)]) {
+    const read = decodeTable(head + bad);
+    assert.ok(read === null || bad === '~AC~AC', bad);
+  }
 });

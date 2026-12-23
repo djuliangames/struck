@@ -1,12 +1,12 @@
 import { Drum } from './drum.js';
-import { Line } from './lines.js';
+import { Line, MAX_MARKS } from './lines.js';
 import { Clock } from './clock.js';
 import { Sand } from './sand.js';
 import { Partials } from './partials.js';
 import { Speaker } from './audio.js';
 import { SolverPool } from './solver-pool.js';
 import { View } from './view.js';
-import { distanceTo, isLoop, lineFromStroke, outlineFromStroke } from './outline.js';
+import { canRun, distanceTo, lineFromStroke, outlineFromStroke } from './outline.js';
 import { decodeTable, encodeTable } from './link.js';
 import { isPair, layPair } from './pair.js';
 import { canRecord, Recorder } from './recorder.js';
@@ -19,7 +19,11 @@ const BOW = 3;
 const AHEAD = 0.14; // seconds of hits handed to the audio thread early, so they land on time
 const CAPTION = 64; // screen pixels kept clear for the words on the table
 const EDGE = 2047;
-const HOW = 'Draw a loop to add a drum, or a line for a mallet to follow. Drag a rim to move a drum.';
+const HOW = {
+  drums: 'Draw a loop to add a drum. Drag a rim to move one. Switch to Lines to send mallets around.',
+  lines: 'Draw a line from anywhere, even inside a drum. Tap a line to edit its points.',
+};
+const EDIT = 'Tap this line to add a point. Drag a point or an end to move it. Remove deletes the line.';
 const $ = (id) => document.getElementById(id);
 
 const table = $('table');
@@ -38,6 +42,8 @@ let drums = [];
 let lines = [];
 let chosen = null; // the drum the strip and the readout describe
 let chosenLine = null;
+let chosenPoint = null; // the number of a hit on the chosen line
+let mode = 'drums'; // what drawing makes: 'drums' or 'lines'
 let past = []; // earlier tables, for undo
 let twins = false; // the table holds exactly the two drums that sound alike
 let bowing = null; // { drum, mode } while one partial is held
@@ -60,7 +66,7 @@ function setTable(next, { remember = true, before = snapshot() } = {}) {
   twins = isPair(drums.map((drum) => drum.poly));
   for (const drum of added) if (drum.skin) sendTuning(drum); else solve(drum);
   if (!drums.includes(chosen)) chosen = drums.at(-1) ?? null;
-  if (!lines.includes(chosenLine)) chosenLine = null;
+  if (!lines.includes(chosenLine)) chooseLine(null);
   if (!lines.length && clock.running) setPlaying(false);
   $('play').disabled = !lines.length;
   $('undo').disabled = !past.length;
@@ -84,6 +90,10 @@ function undo() {
 }
 
 function removeChosen() {
+  if (chosenLine && chosenPoint !== null) {
+    swapLine(chosenLine, chosenLine.withoutMark(chosenPoint));
+    return say(chosenLine.marks.length ? EDIT : 'No points left on this line. Tap it to add one, or press Remove to delete it.');
+  }
   if (chosenLine) setTable({ drums, lines: lines.filter((line) => line !== chosenLine) });
   else if (chosen) setTable({ drums: drums.filter((drum) => drum !== chosen), lines });
   if (!drums.length) say('Draw a loop to make a drum.');
@@ -135,8 +145,31 @@ function retune(change) {
 function choose(drum) {
   if (chosen === drum && !chosenLine) return;
   chosen = drum;
-  chosenLine = null;
+  chooseLine(null);
   refresh();
+}
+
+function chooseLine(line, point = null) {
+  chosenLine = line;
+  chosenPoint = point;
+  animate();
+}
+
+/** Puts an edited line in the old one's place and keeps it chosen. */
+function swapLine(old, line, point = null, options) {
+  chosenLine = line;
+  setTable({ drums, lines: lines.map((l) => (l === old ? line : l)) }, options);
+  chooseLine(line, point);
+  resend();
+}
+
+function setMode(next) {
+  mode = next;
+  for (const name of ['drums', 'lines']) $(`mode-${name}`).setAttribute('aria-checked', name === mode);
+  for (const name of ['drums', 'lines']) $(`mode-${name}`).tabIndex = name === mode ? 0 : -1;
+  if (mode === 'drums') chooseLine(null);
+  table.style.cursor = 'crosshair';
+  animate();
 }
 
 // --- Hits ------------------------------------------------------------------
@@ -168,10 +201,14 @@ function show(parts, x, y, force) {
 function hit(drum, x, y, force = 1) {
   if (!drum.skin) return;
   drum.lastHit = [x, y];
+  strikeAt(drum, x, y, force);
+  choose(drum);
+}
+
+function strikeAt(drum, x, y, force) {
   const parts = hitParts(drum, x, y, force);
   sound(parts);
   show(parts, x, y, force);
-  choose(drum);
   animate();
 }
 
@@ -185,7 +222,7 @@ function plan() {
   for (const line of lines) line.plan((x, y) => view.drumAt(drums, x, y));
 }
 
-const partsOf = (event) => (event.parts ??= event.drum.skin ? hitParts(event.drum, event.x, event.y, event.force) : null);
+const partsOf = (event) => (event.parts ??= event.drum?.skin ? hitParts(event.drum, event.x, event.y, event.force) : null);
 
 function setPlaying(running) {
   const now = seconds();
@@ -309,7 +346,7 @@ function wake() {
   speaker.wake();
   if (greeted) return;
   greeted = true;
-  if (!twins) say(HOW);
+  if (!twins) say(HOW[mode]);
 }
 
 /** The drum whose rim is under the pointer. Small drums keep most of their skin for hitting. */
@@ -321,37 +358,72 @@ function rimAt(x, y, touch) {
   });
 }
 
+/** The mallet point or line end under the pointer, on the chosen line if there is a choice. */
+function handleAt(x, y, touch) {
+  const near = (touch ? 18 : 11) / view.scale;
+  const order = [...lines].sort((a, b) => (b === chosenLine) - (a === chosenLine));
+  for (const line of order) {
+    let best = null, gap = near;
+    line.hits.forEach((hit, point) => {
+      const d = Math.hypot(hit.x - x, hit.y - y);
+      if (d < gap) { gap = d; best = { line, point }; }
+    });
+    if (best) return best;
+    if (line !== chosenLine) continue;
+    for (const corner of [0, line.poly.length / 2 - 1]) {
+      if (Math.hypot(line.poly[corner * 2] - x, line.poly[corner * 2 + 1] - y) < near) return { line, corner };
+    }
+  }
+  return null;
+}
+
+/** The line passing under the pointer, the chosen one first. */
+function lineAt(x, y, touch) {
+  const near = (touch ? 16 : 10) / view.scale;
+  const close = lines.filter((line) => line.nearest(x, y).distance < near);
+  return close.includes(chosenLine) ? chosenLine : close.at(-1) ?? null;
+}
+
 table.addEventListener('pointerdown', (event) => {
   if (event.button) return;
   event.preventDefault();
   wake();
   table.setPointerCapture(event.pointerId);
   const [x, y] = view.toTable(event);
-  const rim = rimAt(x, y, event.pointerType === 'touch');
+  const touch = event.pointerType === 'touch';
+  const hold = (held) => { pointers.set(event.pointerId, { touch, ...held }); animate(); };
+  plan();
+  if (mode === 'lines') {
+    const handle = handleAt(x, y, touch);
+    if (!handle) return hold({ stroke: [[x, y]] });
+    chooseLine(handle.line, handle.point ?? null);
+    table.style.cursor = 'grabbing';
+    return hold({ ...handle, from: [x, y], shown: handle.line, before: snapshot() });
+  }
+  const rim = rimAt(x, y, touch);
   if (rim) {
     choose(rim);
-    pointers.set(event.pointerId, { drag: rim, from: [x, y], start: rim.at, before: snapshot() });
     table.style.cursor = 'grabbing';
-    return;
+    return hold({ drag: rim, from: [x, y], start: rim.at, before: snapshot() });
   }
   const drum = view.drumAt(drums, x, y);
   if (drum) hit(drum, x, y);
-  else {
-    const line = lines.findLast((l) => distanceTo(l.poly, x, y, false) * view.scale < 12) ?? null;
-    if (line !== chosenLine) { chosenLine = line; animate(); }
-  }
-  pointers.set(event.pointerId, drum ? { mallet: [x, y] } : { stroke: [[x, y]] });
-  animate();
+  hold(drum ? { mallet: [x, y] } : { stroke: [[x, y]], drum: true });
 });
+
+function cursorAt(x, y) {
+  if (mode === 'lines') return handleAt(x, y) ? 'grab' : lineAt(x, y) ? (lineAt(x, y) === chosenLine ? 'copy' : 'pointer') : 'crosshair';
+  return rimAt(x, y) ? 'grab' : view.drumAt(drums, x, y) ? 'pointer' : 'crosshair';
+}
 
 table.addEventListener('pointermove', (event) => {
   const held = pointers.get(event.pointerId);
   if (!held) {
-    const [x, y] = view.toTable(event);
-    table.style.cursor = rimAt(x, y) ? 'grab' : view.drumAt(drums, x, y) ? 'pointer' : 'crosshair';
+    table.style.cursor = cursorAt(...view.toTable(event));
     return;
   }
   if (held.drag) return dragTo(held, ...view.toTable(event));
+  if (held.line) return bendTo(held, ...view.toTable(event));
   const moves = event.getCoalescedEvents?.() ?? [];
   for (const move of moves.length ? moves : [event]) {
     const [x, y] = view.toTable(move);
@@ -368,6 +440,26 @@ table.addEventListener('pointermove', (event) => {
   }
   animate();
 });
+
+/** Drags a mallet point, or an end of a line, and takes the line along. */
+function bendTo(held, x, y) {
+  if (!lines.includes(held.shown)) return;
+  let dx = x - held.from[0], dy = y - held.from[1];
+  if (!held.moved && Math.hypot(dx, dy) * view.scale < 5) return;
+  held.moved = true;
+  // Always bend the line as it was when grabbed, so that nothing drifts.
+  held.base ??= held.point === undefined ? held.line : held.line.pinned();
+  const corner = held.corner ?? held.base.marks[held.point];
+  const at = held.base.poly.slice(corner * 2, corner * 2 + 2);
+  dx = Math.max(-EDGE, Math.min(EDGE, at[0] + dx)) - at[0];
+  dy = Math.max(-EDGE, Math.min(EDGE, at[1] + dy)) - at[1];
+  const line = held.base.bent(corner, dx, dy);
+  if (!canRun(line.poly)) return;
+  lines = lines.map((l) => (l === held.shown ? line : l));
+  held.shown = line;
+  chooseLine(line, held.point ?? null);
+  replan();
+}
 
 function dragTo(held, x, y) {
   const { drag, from, start } = held;
@@ -394,6 +486,11 @@ function release(event) {
       setTable({ drums, lines }, { before: held.before });
     }
   }
+  if (held?.line && lines.includes(held.shown)) {
+    table.style.cursor = 'grab';
+    if (held.moved) swapLine(held.shown, held.shown, held.point, { before: held.before });
+    say(held.point === undefined ? EDIT : 'Drag this point to move it. Remove deletes it.');
+  }
   animate();
   return held;
 }
@@ -401,31 +498,63 @@ function release(event) {
 table.addEventListener('pointerup', (event) => {
   speaker.wake();
   const held = release(event);
-  if (held?.stroke) finishStroke(held.stroke);
+  if (held?.stroke) {
+    const [x, y] = held.stroke[0];
+    const tapped = held.stroke.every((p) => Math.hypot(p[0] - x, p[1] - y) * view.scale < 8);
+    if (tapped) tap(x, y, held);
+    else if (held.drum) finishDrum(held.stroke);
+    else finishLine(held.stroke);
+  } else if (held?.point !== undefined && !held.moved) {
+    // A tap on a point plays it, so you can hear what you have picked.
+    const { x, y, drum } = held.line.hits[held.point] ?? {};
+    if (drum?.skin) strikeAt(drum, x, y, 0.8);
+  }
 });
 table.addEventListener('pointercancel', release);
 
-function finishStroke(stroke) {
-  if (stroke.length < 8) return;
-  if (isLoop(stroke)) {
-    const poly = outlineFromStroke(stroke);
-    if (!poly) return say('That loop is too thin to ring. Draw a wider one.');
-    if (drums.length >= MAX_DRUMS) return say(`The table is full at ${MAX_DRUMS} drums. Remove one to make room.`);
-    const drum = new Drum(poly);
-    chosen = drum;
-    chosenLine = null;
-    setTable({ drums: [...drums, drum], lines });
-    return say(lines.length ? '' : 'Now draw a line across your drums, and a mallet will play them.');
+function tap(x, y, { touch, drum: drawingDrums }) {
+  const line = lineAt(x, y, touch);
+  if (drawingDrums) return say(line ? 'Switch to Lines to edit that line.' : HOW.drums);
+  if (line && line === chosenLine) return addPoint(line, x, y);
+  if (line) {
+    chooseLine(line);
+    return say(EDIT);
   }
+  const drum = view.drumAt(drums, x, y);
+  if (drum) hit(drum, x, y);
+  else { chooseLine(null); say(HOW.lines); }
+}
+
+function addPoint(line, x, y) {
+  if (line.pinned().marks.length >= MAX_MARKS) return say(`A line can hold ${MAX_MARKS} points.`);
+  const added = line.withMark(line.nearest(x, y).s);
+  swapLine(line, added.line, added.number);
+  const [px, py] = added.line.pointAt(added.line.reach[added.line.marks[added.number]]);
+  const drum = view.drumAt(drums, px, py);
+  if (drum?.skin) strikeAt(drum, px, py, 0.8);
+  say(drum ? 'Point added. Drag it to move it, or press Remove to delete it.' : 'Point added, but it is over no drum, so it is silent. Drag it onto one.');
+}
+
+function finishDrum(stroke) {
+  const poly = outlineFromStroke(stroke);
+  if (!poly) return say('That loop is too thin to ring. Draw a wider one, or switch to Lines for a mallet.');
+  if (drums.length >= MAX_DRUMS) return say(`The table is full at ${MAX_DRUMS} drums. Remove one to make room.`);
+  const drum = new Drum(poly);
+  chosen = drum;
+  setTable({ drums: [...drums, drum], lines });
+  say(lines.length ? '' : 'Now switch to Lines and draw across your drums. A mallet will play them.');
+}
+
+function finishLine(stroke) {
   const poly = lineFromStroke(stroke);
-  if (!poly) return say('That line is too short. Draw a longer one, or close it into a loop.');
+  if (!poly) return say('That line is too short. Draw a longer one.');
   if (lines.length >= MAX_LINES) return say(`There is room for ${MAX_LINES} lines. Tap one and remove it first.`);
   const line = new Line(poly);
   setTable({ drums, lines: [...lines, line] });
-  chosenLine = line;
+  chooseLine(line);
   if (!clock.running) setPlaying(true);
   plan();
-  say(line.hits.length ? 'Drag a drum by its rim to change the beat. Tap a line to choose it.' : 'This line misses every drum. Drag one under it, or draw one there.');
+  say(line.hits.length ? EDIT : 'This line misses every drum. Drag an end over one, or tap the line to add points.');
 }
 
 // --- Buttons and keys ----------------------------------------------------------
@@ -461,8 +590,18 @@ bar.addEventListener('blur', letGo);
 $('undo').addEventListener('click', undo);
 $('remove').addEventListener('click', removeChosen);
 $('question').addEventListener('click', answerKac);
+$('mode-drums').addEventListener('click', () => { setMode('drums'); say(HOW.drums); });
+$('mode-lines').addEventListener('click', () => { setMode('lines'); say(HOW.lines); });
+$('modes').addEventListener('keydown', (event) => {
+  if (!event.key.startsWith('Arrow')) return;
+  event.preventDefault();
+  const next = $(mode === 'drums' ? 'mode-lines' : 'mode-drums');
+  next.click();
+  next.focus();
+});
 $('clear').addEventListener('click', () => {
   setTable({ drums: [], lines: [] });
+  setMode('drums');
   say('Draw a loop to make a drum.');
 });
 $('play').addEventListener('click', () => { wake(); setPlaying(!clock.running); });
@@ -473,7 +612,7 @@ $('surprise').addEventListener('click', () => {
   const before = { ...snapshot(), tuning: { ...tuning } };
   layOut(found, { before });
   retune({ ...found.tuning, tuned: true });
-  say(HOW);
+  say(HOW[mode]);
   setPlaying(true);
 });
 for (const id of ['tension', 'ring', 'tempo']) $(id).addEventListener('input', (event) => retune({ [id]: +event.target.value }));
@@ -528,6 +667,7 @@ addEventListener('keydown', (event) => {
     wake();
     hit(drum, ...(drum.lastHit ?? drum.sweetSpot));
   } else if (event.key === 'Delete' || event.key === 'Backspace') removeChosen();
+  else if (event.key === 'Escape') { chooseLine(null); say(''); }
   else if (event.key === ' ' && !event.target.closest?.('button, input') && lines.length) {
     event.preventDefault();
     wake();
@@ -546,12 +686,12 @@ let addressTimer = 0;
 /** Keeps the address in step with the table. */
 function writeAddress() {
   clearTimeout(addressTimer);
-  const packed = encodeTable({ drums: drums.map((d) => d.poly), lines: lines.map((l) => l.poly) }, tuning);
+  const packed = encodeTable({ drums: drums.map((d) => d.poly), lines }, tuning);
   history.replaceState(null, '', packed ? `#${packed}` : location.pathname + location.search);
 }
 
 function layOut(found, options) {
-  setTable({ drums: found.drums.map((poly) => new Drum(poly)), lines: found.lines.map((poly) => new Line(poly)) }, options);
+  setTable({ drums: found.drums.map((poly) => new Drum(poly)), lines: found.lines.map(({ poly, marks }) => new Line(poly, marks)) }, options);
 }
 
 function readAddress(options) {
@@ -586,7 +726,7 @@ const makeUp = (random) => surprise(...room(14), random);
 function answerKac() {
   const [width, height, lift] = room(20);
   layOut({ drums: layPair(width, height, lift), lines: [] });
-  say('Not always. These two drums share every frequency. Hit one and the other answers, or hold a line below.');
+  say('Not always. These two drums share every frequency. Hit one and the other answers, or hold a tick below.');
 }
 
 // --- Motion ------------------------------------------------------------------------
@@ -627,8 +767,8 @@ function tick(now) {
   for (const flash of flashes) flash.age += dt * 3.2;
   flashes = flashes.filter((flash) => flash.age < 1);
   view.draw({
-    drums, lines, chosenLine, beat, flashes,
-    strokes: [...pointers.values()].flatMap((p) => (p.stroke ? [p.stroke] : [])),
+    drums, lines, chosenLine, chosenPoint, beat, flashes, editing: mode === 'lines',
+    strokes: [...pointers.values()].flatMap((p) => (p.stroke ? [{ points: p.stroke, drum: p.drum }] : [])),
   });
   recorder.frame();
   const shown = bowing?.drum ?? chosen;
