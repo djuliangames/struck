@@ -4,17 +4,66 @@ Draw any shape, hit it, and hear what it would really sound like as a drum.
 
 **Play it:** https://djuliangames.github.io/struck/
 
-In 1966 Mark Kac asked, "Can one hear the shape of a drum?" Struck is a way to
-try it: draw an outline, and the page works out the shape's resonant
-frequencies and plays them.
+![Drums of different shapes with sand settled into a vibration pattern](preview.png)
 
-## Running locally
+- **Tap a drum** to hit it. Where you hit changes the sound. Slide for a run of hits.
+- **Draw a loop** on the empty table to add a drum. Bigger drums sound lower.
+- **Hold a line** in the strip at the bottom to ring one frequency by itself and
+  watch the sand find the parts of the skin that stay still.
+- **Number keys** play the first nine drums. Delete removes the chosen one, and
+  Ctrl+Z or Cmd+Z undoes.
+- **Share** copies a link that holds the whole table. Nothing is uploaded.
 
-There is no build step. Serve the folder and open it:
+In 1966 Mark Kac asked, "Can one hear the shape of a drum?" The answer took until
+1992. Click the question at the top of the page to hear it.
+
+## What is real and what is not
+
+The frequencies are the shape's own. `src/solver.js` solves the equation for an
+ideal stretched skin with a fixed rim, on a grid fitted to your outline, and finds
+the lowest 96 modes. The tests compare it with shapes whose exact answers are
+known: every one of the 96 is within 1.5 cents for a circle and a square, where a
+semitone is 100 cents. There are no recorded samples.
+
+The rest is modelled by ear and eye:
+
+- How long each frequency rings, and how a mallet spreads its energy among them.
+- The air around the drum and the body under it, which are left out. A real drum
+  has both, and they shift its lowest notes.
+- The skin's movement, which is shown 70 times slower than it sounds.
+- The sand, whose grains hop at random where the skin shakes. The patterns come
+  out of that and are not drawn in, but grains stuck at the rim are scattered back
+  so that the drum does not run out.
+
+## Running it
+
+There is no build step and there are no dependencies.
 
 ```sh
-python3 -m http.server 8000
+npm start   # serves the folder at http://localhost:8000
+npm test    # needs a recent Node; written against version 26
 ```
+
+| File | Job |
+| --- | --- |
+| `src/solver.js` | Outline in, frequencies and mode shapes out |
+| `src/solver-pool.js`, `src/solver-worker.js` | Runs the solver in the background, a quick pass first |
+| `src/physics.js` | Tuning, fading and mallet strikes |
+| `src/resonator.js`, `src/audio.js` | Makes the sound on the audio thread |
+| `src/drum.js`, `src/sand.js`, `src/view.js` | The moving skin, the sand and the table |
+| `src/partials.js` | The strip of frequencies |
+| `src/outline.js`, `src/link.js` | Strokes to outlines, tables to links |
+| `src/pair.js` | The two drums that sound the same |
+
+## Sources
+
+- M. Kac, "Can One Hear the Shape of a Drum?", *American Mathematical Monthly*, 1966.
+- C. Gordon, D. Webb and S. Wolpert, "One Cannot Hear the Shape of a Drum",
+  *Bulletin of the American Mathematical Society*, 1992.
+- T. Driscoll, "Eigenmodes of Isospectral Drums", *SIAM Review*, 1997.
+- F. Gibou, R. Fedkiw, L.-T. Cheng and M. Kang, "A Second-Order-Accurate Symmetric
+  Discretization of the Poisson Equation on Irregular Domains",
+  *Journal of Computational Physics*, 2002.
 
 ## License
 

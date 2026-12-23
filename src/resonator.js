@@ -30,9 +30,8 @@ class Resonator extends AudioWorkletProcessor {
   }
 
   bow({ id, mode, level }) {
-    for (const [key, d] of this.drums) d.bowed = key === id && mode < d.re.length ? mode : -1;
     const d = this.drums.get(id);
-    if (d) d.level = level;
+    if (d) { d.bowed = mode < d.re.length ? mode : -1; d.level = level; }
   }
 
   remove({ id }) {

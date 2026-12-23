@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Struck</title>
 <meta name="description" content="Draw any shape, hit it, and hear what it would really sound like as a drum.">
+<meta property="og:title" content="Struck">
+<meta property="og:description" content="Draw any shape, hit it, and hear what it would really sound like as a drum.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://djuliangames.github.io/struck/preview.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#101514">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -13,9 +18,12 @@
 <body>
 <header>
   <h1>Struck</h1>
+  <button id="question" type="button">Can you hear the shape of a drum?</button>
   <div class="actions">
     <button id="undo" type="button" disabled>Undo</button>
+    <button id="remove" type="button" title="Remove the chosen drum">Remove</button>
     <button id="clear" type="button">Clear</button>
+    <button id="share" type="button">Share</button>
   </div>
 </header>
 <main>

@@ -37,19 +37,28 @@ export class Partials {
     return best;
   }
 
-  draw(drum) {
+  /** With a twin, its lines hang below the drum's own so the two can be compared. */
+  draw(drum, twin) {
     const ctx = this.canvas.getContext('2d');
     ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     if (!drum?.skin) return;
+    if (twin?.skin) {
+      this.lines(ctx, drum, this.height / 2 - 1, -1);
+      this.lines(ctx, twin, this.height / 2 + 1, 1);
+    } else this.lines(ctx, drum, this.height - 2, -1);
+  }
+
+  lines(ctx, drum, from, way) {
+    const room = way < 0 ? from - 2 : this.height - from - 2;
     for (let m = 0; m < this.count(drum); m++) {
       const level = Math.min(1, Math.hypot(drum.re[m], drum.im[m]) / 2.5);
       const bowed = m === drum.bowed;
-      const tall = (0.3 + 0.7 * level) * (this.height - 4);
+      const tall = (0.3 + 0.7 * level) * room;
       ctx.globalAlpha = bowed ? 1 : 0.5 + 0.5 * level;
       ctx.fillStyle = bowed ? '#f0733f' : '#ecdcb9';
       const w = bowed ? 3 : 1.5;
-      ctx.fillRect(this.place(drum, m) - w / 2, this.height - tall - 2, w, tall);
+      ctx.fillRect(this.place(drum, m) - w / 2, way < 0 ? from - tall : from, w, tall);
     }
     ctx.globalAlpha = 1;
   }

@@ -5,6 +5,8 @@ import { Speaker } from './audio.js';
 import { SolverPool } from './solver-pool.js';
 import { View } from './view.js';
 import { outlineFromStroke } from './outline.js';
+import { decodeTable, encodeTable } from './link.js';
+import { isPair, layPair } from './pair.js';
 import { DEFAULT_TUNING, noteName } from './physics.js';
 
 const MAX_DRUMS = 16;
@@ -22,6 +24,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let drums = [];
 let chosen = null;
 let past = []; // earlier tables, for undo
+let twins = false; // the table holds exactly the two drums that sound alike
 let bowing = null; // { drum, mode } while one partial is held
 let frame = 0;
 let lastTime = 0;
@@ -33,11 +36,13 @@ function setTable(next, { remember = true } = {}) {
   for (const drum of drums) if (!next.includes(drum)) speaker.send({ type: 'remove', id: drum.id });
   const added = next.filter((drum) => !drums.includes(drum));
   drums = next;
-  if (bowing && !drums.includes(bowing.drum)) letGo();
+  if (bowing) letGo();
+  twins = isPair(drums.map((drum) => drum.poly));
   for (const drum of added) if (drum.skin) sendTuning(drum); else solve(drum);
   if (!drums.includes(chosen)) chosen = drums.at(-1) ?? null;
   $('undo').disabled = !past.length;
-  $('clear').disabled = !drums.length;
+  for (const id of ['clear', 'remove', 'share']) $(id).disabled = !drums.length;
+  if (remember) writeAddress();
   refresh();
 }
 
@@ -67,6 +72,8 @@ function retune() {
   tuning.ring = +$('ring').value;
   for (const drum of drums) if (drum.skin) { drum.setTuning(tuning); sendTuning(drum); }
   refresh();
+  clearTimeout(addressTimer);
+  addressTimer = setTimeout(writeAddress, 300);
 }
 
 function choose(drum) {
@@ -77,6 +84,7 @@ function choose(drum) {
 
 function hit(drum, x, y, force = 1) {
   if (!drum.skin) return;
+  drum.lastHit = [x, y];
   speaker.send({ type: 'strike', id: drum.id, levels: drum.strike(x, y, force) });
   drum.sand.thump(x, y, force);
   choose(drum);
@@ -85,23 +93,32 @@ function hit(drum, x, y, force = 1) {
 
 // --- Bowing one partial ---------------------------------------------------
 
+const twinOf = (drum) => (twins ? drums.find((other) => other !== drum) : undefined);
+
 function bow(drum, mode) {
   if (!drum?.skin || (bowing?.drum === drum && bowing.mode === mode)) return;
-  if (bowing && bowing.drum !== drum) bowing.drum.bow(-1, 0);
+  if (bowing && bowing.drum !== drum) letGo();
   bowing = { drum, mode };
   strip.mode = mode;
   // Higher notes sound louder to the ear, so ease off as they climb.
-  speaker.send({ type: 'bow', id: drum.id, mode, level: BOW * (drum.freq[0] / drum.freq[mode]) ** 0.4 });
-  drum.bow(mode, BOW);
+  const level = BOW * (drum.freq[0] / drum.freq[mode]) ** 0.4;
+  const both = [drum, twinOf(drum)].filter((d) => d?.skin);
+  for (const d of both) {
+    speaker.send({ type: 'bow', id: d.id, mode, level: level / both.length });
+    d.bow(mode, BOW);
+  }
   showPitch();
   animate();
 }
 
 function letGo() {
   if (!bowing) return;
-  speaker.send({ type: 'bow', id: bowing.drum.id, mode: -1, level: 0 });
-  bowing.drum.bow(-1, 0);
   bowing = null;
+  for (const drum of drums) {
+    if (drum.bowed < 0) continue;
+    speaker.send({ type: 'bow', id: drum.id, mode: -1, level: 0 });
+    drum.bow(-1, 0);
+  }
   showPitch();
   animate();
 }
@@ -193,7 +210,7 @@ function finishStroke(stroke) {
   const drum = new Drum(poly);
   chosen = drum;
   setTable([...drums, drum]);
-  say('');
+  say(drums.length === 2 && matchMedia('(hover: hover)').matches ? 'Number keys play your drums in the order you made them.' : '');
 }
 
 const bar = $('partials');
@@ -225,19 +242,102 @@ bar.addEventListener('keydown', (event) => {
 });
 bar.addEventListener('blur', letGo);
 
-$('undo').addEventListener('click', () => {
+function undo() {
   const before = past.pop();
-  if (before) setTable(before, { remember: false });
-});
+  if (!before) return;
+  setTable(before, { remember: false });
+  writeAddress();
+  say('');
+}
+
+function removeChosen() {
+  if (!chosen) return;
+  setTable(drums.filter((drum) => drum !== chosen));
+  if (!drums.length) say('Draw a loop to make a drum.');
+}
+
+$('undo').addEventListener('click', undo);
+$('remove').addEventListener('click', removeChosen);
 
 $('clear').addEventListener('click', () => {
   setTable([]);
   say('Draw a loop to make a drum.');
 });
 
+$('question').addEventListener('click', answerKac);
+
+$('share').addEventListener('click', async () => {
+  writeAddress();
+  const url = location.href;
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Struck', url });
+    else {
+      await navigator.clipboard.writeText(url);
+      say('Link copied. It holds your whole table.');
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') say('Copy the address of this page to share your table.');
+  }
+});
+
+let typed = '';
+addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    return undo();
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  const drum = /^[1-9]$/.test(event.key) ? drums[event.key - 1] : null;
+  if (drum?.skin) {
+    speaker.wake();
+    hit(drum, ...(drum.lastHit ?? drum.sweetSpot));
+  } else if (event.key === 'Delete' || event.key === 'Backspace') removeChosen();
+  if (event.key.length === 1) typed = (typed + event.key.toLowerCase()).slice(-3);
+  if (typed === 'kac') { typed = ''; answerKac(); }
+});
+
 $('tension').addEventListener('input', retune);
 $('ring').addEventListener('input', retune);
 speaker.onfail = () => say('This browser could not start sound. You can still see the drums move.');
+
+// --- Sharing and the pair --------------------------------------------------
+
+let addressTimer = 0;
+
+/** Keeps the address in step with the table. Browsers limit how often. */
+function writeAddress() {
+  clearTimeout(addressTimer);
+  const packed = encodeTable(drums.map((drum) => drum.poly), tuning);
+  history.replaceState(null, '', packed ? `#${packed}` : location.pathname + location.search);
+}
+
+function readAddress() {
+  const table = decodeTable(location.hash, MAX_DRUMS);
+  if (!table) return false;
+  Object.assign(tuning, table.tuning);
+  $('tension').value = tuning.tension;
+  $('ring').value = tuning.ring;
+  setTable(table.outlines.map((poly) => new Drum(poly)), { remember: false });
+  view.fit(drums);
+  refresh();
+  return true;
+}
+
+addEventListener('hashchange', () => {
+  past = [...past, drums];
+  if (!readAddress()) { past.pop(); say('That link does not hold a table.'); }
+  else say('');
+});
+
+/** Mark Kac's question, answered by two drums that differ only in shape. */
+function answerKac() {
+  view.fit([]);
+  const { width, height } = $('table').getBoundingClientRect();
+  const caption = 64; // screen pixels kept clear for the words underneath
+  const pair = layPair((width - 32) / view.scale, (height - caption - 24) / view.scale, caption / 2 / view.scale);
+  setTable(pair.map((poly) => new Drum(poly)));
+  say('Not always. These two drums share every frequency. Hold a line below to ring both.');
+}
 
 // --- Motion ----------------------------------------------------------------
 
@@ -262,7 +362,8 @@ function tick(now) {
     if (moving) drum.sand.step(dt);
   }
   view.draw(drums, [...pointers.values()].flatMap((p) => (p.stroke ? [p.stroke] : [])));
-  strip.draw(bowing?.drum ?? chosen);
+  const shown = bowing?.drum ?? chosen;
+  strip.draw(shown, twinOf(shown));
   frame = busy ? requestAnimationFrame(tick) : 0;
 }
 
@@ -278,6 +379,9 @@ function starterDrum() {
   return new Drum(poly);
 }
 
-setTable([starterDrum()], { remember: false });
-say('Tap the drum. Draw a loop beside it to make another.');
+if (readAddress()) say('Tap the drums. Draw a loop to add your own.');
+else {
+  setTable([starterDrum()], { remember: false });
+  say(location.hash ? 'That link does not hold a table, so here is a fresh drum.' : 'Tap the drum. Draw a loop beside it to make another.');
+}
 new ResizeObserver(() => { view.fit(drums); strip.fit(); refresh(); }).observe(table);

@@ -1,6 +1,7 @@
 import { filledArea } from './solver.js';
 
 const MAX_POINTS = 120;
+const EDGE = 2047; // furthest from the centre that a link can store
 
 /** Drops points that sit within `slack` of the line between their neighbours. */
 function simplify(points, slack) {
@@ -40,7 +41,7 @@ export function outlineFromStroke(stroke) {
   } while (points.length > MAX_POINTS);
   const poly = [];
   for (const [x, y] of points) {
-    const rx = Math.round(x), ry = Math.round(y);
+    const [rx, ry] = [x, y].map((v) => Math.max(-EDGE, Math.min(EDGE, Math.round(v))));
     if (rx !== poly.at(-2) || ry !== poly.at(-1)) poly.push(rx, ry);
   }
   if (poly.length > 2 && poly[0] === poly.at(-2) && poly[1] === poly.at(-1)) poly.length -= 2;
