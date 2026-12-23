@@ -1,5 +1,5 @@
 import { bounds } from './solver.js';
-import { modesAt, strikeLevels, tune } from './physics.js';
+import { strikeLevels, tune } from './physics.js';
 
 const SLOWED = 70; // the skin is shown moving this many times slower than it sounds
 const STILL = 0.004;
@@ -10,15 +10,35 @@ let nextId = 1;
 export class Drum {
   constructor(poly) {
     this.id = nextId++;
+    this.at = [0, 0]; // how far it has been moved since it was drawn
+    this.setOutline(poly);
+    this.skin = null;
+    this.bowed = -1;
+    this.bowLevel = 0;
+    this.relief = document.createElement('canvas');
+  }
+
+  setOutline(poly) {
     this.poly = poly;
     this.box = bounds(poly);
     this.path = new Path2D();
     for (let i = 0; i < poly.length; i += 2) this.path[i ? 'lineTo' : 'moveTo'](poly[i], poly[i + 1]);
     this.path.closePath();
-    this.skin = null;
-    this.bowed = -1;
-    this.bowLevel = 0;
-    this.relief = document.createElement('canvas');
+  }
+
+  get centre() {
+    return [(this.box.x0 + this.box.x1) / 2, (this.box.y0 + this.box.y1) / 2];
+  }
+
+  /** Slides the drum, sand and all, by whole table units. */
+  move(dx, dy) {
+    this.at = [this.at[0] + dx, this.at[1] + dy];
+    this.setOutline(this.poly.map((v, k) => v + (k % 2 ? dy : dx)));
+    if (this.lastHit) this.lastHit = [this.lastHit[0] + dx, this.lastHit[1] + dy];
+    if (!this.skin) return;
+    this.skin.x0 += dx;
+    this.skin.y0 += dy;
+    this.sand.move(dx, dy);
   }
 
   setSkin(skin, tuning) {
@@ -53,19 +73,18 @@ export class Drum {
     return [x0 + (cell % nx) * h, y0 + Math.floor(cell / nx) * h];
   }
 
-  strike(x, y, force) {
-    const levels = strikeLevels(this.skin, x, y, force);
-    levels.forEach((v, m) => { this.re[m] += v; });
-    return levels;
+  levelsAt(x, y, force) {
+    return strikeLevels(this.skin, x, y, force);
+  }
+
+  /** Sets the visible skin moving. */
+  kick(levels) {
+    for (let m = 0; m < Math.min(levels.length, this.re.length); m++) this.re[m] += levels[m];
   }
 
   bow(mode, level) {
     this.bowed = mode;
     this.bowLevel = level;
-  }
-
-  modesAt(x, y) {
-    return modesAt(this.skin, x, y);
   }
 
   /** Moves the visible skin on by `dt` seconds. Returns false once it is still. */
@@ -98,7 +117,7 @@ export class Drum {
     for (let m = 0; m < this.im.length; m++) {
       // Displacement: for the same energy, faster partials move the skin less.
       const a = (this.im[m] * this.freq[0]) / this.freq[m];
-      if (Math.abs(a) < 0.002) continue;
+      if (Math.abs(a) < 0.008) continue;
       const at = m * n;
       for (let i = 0; i < n; i++) height[i] += a * shapes[at + i];
     }

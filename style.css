@@ -35,8 +35,10 @@ header {
 
 h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 
-.actions { display: flex; gap: 4px; margin-left: auto; }
+.actions { display: flex; gap: 4px; }
 
+#surprise { margin-left: auto; }
+.actions { margin-left: 0; }
 #question { padding: 0 8px; color: var(--dim); font-weight: 400; }
 #share:not(:disabled) { background: var(--sand); color: var(--table); font-weight: 600; margin-left: 8px; }
 #share:not(:disabled):hover { background: #fff3d6; }
@@ -82,7 +84,7 @@ main { position: relative; min-height: 0; }
 footer {
   display: flex;
   align-items: center;
-  gap: 12px 28px;
+  gap: 12px 20px;
   padding: 12px 20px 16px;
   border-top: 1px solid var(--line);
 }
@@ -95,12 +97,22 @@ footer {
 #strip p { margin: 4px 0 0; color: var(--dim); font-size: 13px; }
 #partials { display: block; width: 100%; height: 44px; touch-action: none; cursor: ew-resize; border-radius: 4px; }
 
+#switches { display: flex; gap: 6px; }
+#switches button { border: 1px solid var(--line); min-width: 72px; }
+#switches button[aria-pressed="true"] { border-color: var(--dim); background: #ffffff14; }
+#switches button[aria-pressed="false"] { color: var(--dim); }
+#play:not(:disabled) { border-color: var(--sand); }
+
+#record.live { border-color: #f0733f; color: #ffa27a; }
+
+#sliders { display: flex; gap: 18px; }
+
 label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
 
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  width: 120px;
+  width: 84px;
   height: 40px;
   margin: 0;
   background: none;
@@ -115,23 +127,34 @@ input[type="range"]::-webkit-slider-thumb {
 }
 input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--sand); }
 
-@media (max-width: 640px) {
+@media (max-width: 1180px) {
+  footer { flex-wrap: wrap; }
+  #strip { order: 1; flex-basis: 100%; }
+  #switches { margin-left: auto; }
+}
+
+@media (max-width: 760px) {
   header { padding: 8px 12px 0 16px; flex-wrap: wrap; gap: 0 8px; }
   h1 { font-size: 24px; }
   button { padding: 0 9px; }
   #share:not(:disabled) { margin-left: 4px; padding: 0 12px; }
-  #question { order: 1; margin-left: -9px; }
-  .actions { gap: 0; }
-  footer { flex-wrap: wrap; padding: 10px 16px 12px; }
-  footer label { flex: 1; flex-direction: column; align-items: flex-start; gap: 0; }
-  input[type="range"] { height: 32px; }
-  #strip { order: 1; flex-basis: 100%; }
-  input[type="range"] { width: 100%; min-width: 0; }
+  .actions { gap: 0; margin-left: auto; }
+  #question { order: 1; margin-left: -9px; font-size: 14px; }
+  #surprise { order: 1; }
+  footer { padding: 8px 16px 10px; gap: 6px 16px; }
+  #strip p { display: none; }
+  #pitch { min-width: 90px; }
+  #switches button { min-width: 58px; }
+  #partials { height: 36px; }
+  #sliders { order: 2; flex-basis: 100%; }
+  #sliders label { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; }
+  input[type="range"] { width: 100%; min-width: 0; height: 32px; }
 }
 
 @media (max-width: 370px) {
   header { padding-left: 12px; }
   h1 { font-size: 20px; }
   button, #share:not(:disabled) { padding: 0 6px; }
-  #question { margin-left: -6px; }
+  #question { margin-left: -6px; font-size: 12px; }
+  header { gap: 0 4px; }
 }

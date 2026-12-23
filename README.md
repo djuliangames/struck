@@ -4,15 +4,21 @@ Draw any shape, hit it, and hear what it would really sound like as a drum.
 
 **Play it:** https://djuliangames.github.io/struck/
 
-![Drums of different shapes with sand settled into a vibration pattern](preview.png)
+![Drums of different shapes, scattered with sand, joined by lines that mallets run along](preview.png)
 
-- **Tap a drum** to hit it. Where you hit changes the sound. Slide for a run of hits.
 - **Draw a loop** on the empty table to add a drum. Bigger drums sound lower.
-- **Hold a line** in the strip at the bottom to ring one frequency by itself and
+- **Draw a line** and a mallet runs along it, there and back, hitting every drum it
+  crosses. Longer lines take more beats. Hits are pulled to the nearest quarter beat.
+- **Tap a drum** to hit it. Where you hit changes the sound. Slide for a run of hits.
+- **Drag a drum by its rim** to move it, and change the beat.
+- **Surprise me** makes up a new set of drums and lines.
+- **Hold a line in the strip** at the bottom to ring one frequency by itself and
   watch the sand find the parts of the skin that stay still.
-- **Number keys** play the first nine drums. Delete removes the chosen one, and
-  Ctrl+Z or Cmd+Z undoes.
-- **Share** copies a link that holds the whole table. Nothing is uploaded.
+- **In tune** tightens or slackens each drum until its lowest note is on one scale.
+- **Record** saves a video with sound. **Share** copies a link that holds the whole
+  table, beat and all. Nothing is uploaded for either.
+- **Keys:** 1 to 9 play the drums, Space starts and stops, Delete removes the chosen
+  drum or line, and Ctrl+Z or Cmd+Z undoes.
 
 In 1966 Mark Kac asked, "Can one hear the shape of a drum?" The answer took until
 1992. Click the question at the top of the page to hear it.
@@ -28,6 +34,9 @@ semitone is 100 cents. There are no recorded samples.
 The rest is modelled by ear and eye:
 
 - How long each frequency rings, and how a mallet spreads its energy among them.
+- How much one drum sets off another. Drums do answer each other at frequencies they
+  share, but the strength here is a guess.
+- The echo of the room, which is fading noise and not a recording of a place.
 - The air around the drum and the body under it, which are left out. A real drum
   has both, and they shift its lowest notes.
 - The skin's movement, which is shown 70 times slower than it sounds.
@@ -51,6 +60,9 @@ npm test    # needs a recent Node; written against version 26
 | `src/physics.js` | Tuning, fading and mallet strikes |
 | `src/resonator.js`, `src/audio.js` | Makes the sound on the audio thread |
 | `src/drum.js`, `src/sand.js`, `src/view.js` | The moving skin, the sand and the table |
+| `src/lines.js`, `src/clock.js` | Mallets, their lines and the beat |
+| `src/surprise.js` | Makes up tables |
+| `src/recorder.js` | Saves video clips |
 | `src/partials.js` | The strip of frequencies |
 | `src/outline.js`, `src/link.js` | Strokes to outlines, tables to links |
 | `src/pair.js` | The two drums that sound the same |

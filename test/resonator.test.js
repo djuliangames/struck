@@ -7,6 +7,7 @@ import { circle } from './helpers.js';
 const RATE = 48000;
 let Resonator;
 globalThis.sampleRate = RATE;
+globalThis.currentTime = 0;
 globalThis.AudioWorkletProcessor = class { port = {}; };
 globalThis.registerProcessor = (_, type) => { Resonator = type; };
 await import('../src/resonator.js');
@@ -20,6 +21,7 @@ function machine() {
       for (let b = 0; b < blocks; b++) {
         const left = new Float32Array(128), right = new Float32Array(128);
         r.process([], [[left, right]]);
+        currentTime += 128 / RATE;
         for (let i = 0; i < 128; i++) out[b * 128 + i] = left[i] + right[i];
       }
       return out;
@@ -60,6 +62,19 @@ test('a bowed partial holds steady and stops when let go', () => {
   m.send({ type: 'bow', id: 1, mode: -1, level: 0 });
   m.play(4);
   assert.equal(loudness(m.play(0.05)), 0);
+});
+
+test('a strike sent early waits for its moment, unless hushed', () => {
+  const m = machine();
+  m.send({ type: 'tune', id: 1, freq, decay, pan: 0 });
+  const levels = strikeLevels(skin, 0, 0);
+  m.send({ type: 'strike', id: 1, levels, at: currentTime + 0.1 });
+  assert.equal(loudness(m.play(0.09)), 0);
+  assert.ok(loudness(m.play(0.05)) > 0.1);
+  m.play(5);
+  m.send({ type: 'strike', id: 1, levels, at: currentTime + 0.1 });
+  m.send({ type: 'hush' });
+  assert.equal(loudness(m.play(0.3)), 0);
 });
 
 test('removing a ringing drum fades it out and forgets it', () => {

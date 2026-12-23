@@ -1,6 +1,8 @@
 // Draws the table. Everything is placed in table units, where the short side of
 // the visible area is 1000, so a drum is the same size and pitch on any screen.
 
+import { isLoop } from './outline.js';
+
 const SHORT_SIDE = 1000;
 // Lacquer by pitch: low drums are dark plum, middle ones vermilion, high ones ochre.
 const LACQUER = [[80, [74, 24, 42]], [150, [150, 42, 26]], [280, [172, 70, 24]], [520, [178, 118, 40]]];
@@ -26,7 +28,7 @@ export class View {
   }
 
   /** Matches the canvas to its box, zooming out only if a drum would not fit. */
-  fit(drums) {
+  fit(items) {
     const { width, height } = this.canvas.getBoundingClientRect();
     this.ratio = Math.min(2, window.devicePixelRatio || 1);
     for (const c of [this.canvas, this.still]) {
@@ -35,9 +37,9 @@ export class View {
     }
     let scale = Math.min(width, height) / SHORT_SIDE;
     let cx = 0, cy = 0;
-    if (drums.length) {
-      const x0 = Math.min(...drums.map((d) => d.box.x0)), x1 = Math.max(...drums.map((d) => d.box.x1));
-      const y0 = Math.min(...drums.map((d) => d.box.y0)), y1 = Math.max(...drums.map((d) => d.box.y1));
+    if (items.length) {
+      const x0 = Math.min(...items.map((d) => d.box.x0)), x1 = Math.max(...items.map((d) => d.box.x1));
+      const y0 = Math.min(...items.map((d) => d.box.y0)), y1 = Math.max(...items.map((d) => d.box.y1));
       const pad = 40;
       const reachX = Math.max(-x0, x1) + pad, reachY = Math.max(-y0, y1) + pad;
       if (reachX * 2 * scale > width || reachY * 2 * scale > height) {
@@ -60,7 +62,8 @@ export class View {
 
   drumAt(drums, x, y) {
     this.context.setTransform(1, 0, 0, 1, 0, 0);
-    return drums.findLast((d) => this.context.isPointInPath(d.path, x, y));
+    return drums.findLast((d) => x > d.box.x0 && x < d.box.x1 && y > d.box.y0 && y < d.box.y1
+      && this.context.isPointInPath(d.path, x, y));
   }
 
   toTableUnits(ctx) {
@@ -101,7 +104,7 @@ export class View {
     }
   }
 
-  draw(drums, strokes) {
+  draw({ drums, lines, chosenLine, strokes, flashes, beat }) {
     const ctx = this.context;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -119,22 +122,72 @@ export class View {
       ctx.restore();
     }
     ctx.lineJoin = ctx.lineCap = 'round';
-    for (const stroke of strokes) {
-      ctx.strokeStyle = '#ecdcb9';
-      ctx.lineWidth = 3 / this.scale;
+    for (const line of lines) this.drawLine(ctx, line, line === chosenLine);
+    for (const f of flashes) {
+      ctx.globalAlpha = 0.8 * (1 - f.age);
+      ctx.strokeStyle = '#f3e6c8';
+      ctx.lineWidth = 2 / this.scale;
       ctx.beginPath();
-      stroke.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
+      ctx.arc(f.x, f.y, (8 + 26 * f.age * (0.5 + f.force)) / this.scale, 0, 7);
       ctx.stroke();
-      if (stroke.length < 8) continue;
-      ctx.globalAlpha = 0.45;
-      ctx.lineWidth = 1.5 / this.scale;
-      ctx.setLineDash([2 / this.scale, 7 / this.scale]);
-      ctx.beginPath();
-      ctx.moveTo(...stroke.at(-1));
-      ctx.lineTo(...stroke[0]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
     }
+    ctx.globalAlpha = 1;
+    for (const line of lines) this.drawMallet(ctx, line.malletAt(beat));
+    for (const stroke of strokes) this.drawStroke(ctx, stroke);
+  }
+
+  drawLine(ctx, { poly, hits }, chosen) {
+    ctx.beginPath();
+    for (let i = 0; i < poly.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](poly[i], poly[i + 1]);
+    ctx.strokeStyle = 'rgb(0 0 0 / 0.4)';
+    ctx.lineWidth = 5 / this.scale;
+    ctx.stroke();
+    ctx.strokeStyle = chosen ? '#f0d9a4' : '#a5bdb2';
+    ctx.lineWidth = (chosen ? 2.5 : 1.5) / this.scale;
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    for (const { x, y } of hits) {
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, 3.5 / this.scale, 0, 7);
+    }
+    ctx.fill();
+  }
+
+  /** The mallet head, seen from above: it grows and leaves its shadow as it hops. */
+  drawMallet(ctx, { x, y, up }) {
+    const r = 9 / this.scale, lift = (up * 16) / this.scale;
+    ctx.fillStyle = `rgb(0 0 0 / ${0.55 - 0.25 * up})`;
+    ctx.beginPath();
+    ctx.arc(x + lift * 0.35, y + lift * 0.5, r * (1 + 0.15 * up), 0, 7);
+    ctx.fill();
+    const cy = y - lift * 0.6, size = r * (1 + 0.3 * up);
+    const glow = ctx.createRadialGradient(x - size * 0.35, cy - size * 0.4, size * 0.1, x, cy, size);
+    glow.addColorStop(0, '#fffaf0');
+    glow.addColorStop(0.6, '#cfe0d6');
+    glow.addColorStop(1, '#7f988c');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, cy, size, 0, 7);
+    ctx.fill();
+  }
+
+  drawStroke(ctx, stroke) {
+    const loop = stroke.length >= 8 && isLoop(stroke);
+    ctx.strokeStyle = loop ? '#ecdcb9' : '#a5bdb2';
+    ctx.lineWidth = 3 / this.scale;
+    ctx.beginPath();
+    stroke.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
+    ctx.stroke();
+    if (!loop) return;
+    ctx.fillStyle = 'rgb(165 52 31 / 0.35)';
+    ctx.fill();
+    ctx.lineWidth = 1.5 / this.scale;
+    ctx.setLineDash([2 / this.scale, 7 / this.scale]);
+    ctx.beginPath();
+    ctx.moveTo(...stroke.at(-1));
+    ctx.lineTo(...stroke[0]);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 }

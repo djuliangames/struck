@@ -1,25 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTable, encodeTable } from '../src/link.js';
-import { outlineFromStroke } from '../src/outline.js';
+import { isLoop, lineFromStroke, outlineFromStroke } from '../src/outline.js';
 import { isPair, layPair } from '../src/pair.js';
 
 const loop = (r, cx = 0, cy = 0) => Array.from({ length: 200 }, (_, i) => [cx + r * Math.cos(i / 32), cy + r * Math.sin(i / 32)]);
 
+const setup = { tension: -7, ring: 4, tempo: 132, tuned: true };
+
 test('a table survives the trip through a link unchanged', () => {
-  const outlines = [outlineFromStroke(loop(200)), outlineFromStroke(loop(60, -900, 412))];
-  const tuning = { tension: -7, ring: 4 };
-  assert.deepEqual(decodeTable('#' + encodeTable(outlines, tuning)), { outlines, tuning });
+  const drums = [outlineFromStroke(loop(200)), outlineFromStroke(loop(60, -900, 412))];
+  const lines = [lineFromStroke([[-900, 400], [-200, 90], [150, -300]])];
+  assert.deepEqual(decodeTable('#' + encodeTable({ drums, lines }, setup)), { drums, lines, tuning: setup });
+  assert.deepEqual(decodeTable(encodeTable({ drums: [], lines }, setup)).lines, lines);
+});
+
+test('links from the first version still open, sounding as they did', () => {
+  const drum = outlineFromStroke(loop(200));
+  const old = 'v1.5.-3.' + encodeTable({ drums: [drum] }, setup).split('.')[5].slice(1);
+  assert.deepEqual(decodeTable(old), { drums: [drum], lines: [], tuning: { tension: 5, ring: -3, tempo: 96, tuned: false } });
 });
 
 test('broken or hostile links are refused, not guessed at', () => {
-  const good = encodeTable([outlineFromStroke(loop(200))], { tension: 0, ring: 0 });
+  const good = encodeTable({ drums: [outlineFromStroke(loop(200))] }, setup);
   assert.ok(decodeTable(good));
-  const drum = good.split('.')[3];
-  for (const bad of ['', '#', 'about', 'v2.0.0.' + drum, good.slice(0, -1), 'v1.x.0.' + drum, 'v1.0.0.', 'v1.0.0.AAAA', 'v1.0.0.<b>', 'v1.0.0.' + drum.repeat(20), 'v1.0.0' + ('.' + drum).repeat(17)]) {
+  const drum = good.split('.')[5], head = 'v2.0.0.96.1.';
+  assert.ok(decodeTable(head + drum));
+  for (const bad of ['', '#', 'about', 'v3.0.0.96.1.' + drum, good.slice(0, -1), 'v2.x.0.96.1.' + drum, head, head + 'd', head + 'x' + drum.slice(1), head + 'mAAAA', head + 'd<b>', head + 'd' + drum.slice(1).repeat(20), 'v2.0.0.96.1' + ('.' + drum).repeat(17)]) {
     assert.equal(decodeTable(bad), null, bad.slice(0, 30));
   }
-  assert.equal(decodeTable('v1.99.-99.' + drum).tuning.tension, 12);
+  assert.equal(decodeTable('v2.99.-99.999.1.' + drum).tuning.tempo, 180);
 });
 
 test('strokes that enclose nothing are not drums', () => {
@@ -39,7 +49,15 @@ test('the pair is recognised on wide and tall tables, also after sharing', () =>
   for (const [w, h] of [[1700, 1000], [1000, 1600]]) {
     const pair = layPair(w, h);
     assert.ok(pair.every((p) => p.every((v, k) => Math.abs(v) <= (k % 2 ? h : w) / 2)));
-    assert.ok(isPair(decodeTable(encodeTable(pair, { tension: 0, ring: 0 })).outlines));
+    assert.ok(isPair(decodeTable(encodeTable({ drums: pair }, setup)).drums));
     assert.ok(!isPair([pair[0], pair[0]]));
   }
+});
+
+test('a stroke that comes back is a loop, and one that does not is a line', () => {
+  assert.ok(isLoop(loop(200)));
+  assert.ok(isLoop(loop(200).slice(0, 185)));
+  assert.ok(!isLoop(loop(200).slice(0, 110)));
+  assert.ok(!isLoop([[0, 0], [300, 20], [600, 0]]));
+  assert.equal(lineFromStroke([[0, 0], [40, 0]]), null);
 });

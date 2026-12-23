@@ -1,4 +1,4 @@
-import { filledArea } from './solver.js';
+import { bounds, filledArea } from './solver.js';
 
 const MAX_POINTS = 120;
 const EDGE = 2047; // furthest from the centre that a link can store
@@ -46,6 +46,42 @@ export function outlineFromStroke(stroke) {
   }
   if (poly.length > 2 && poly[0] === poly.at(-2) && poly[1] === poly.at(-1)) poly.length -= 2;
   return canRing(poly) ? poly : null;
+}
+
+/** A stroke that comes back near its start is a drum. Any other is a line. */
+export function isLoop(stroke) {
+  const { x0, y0, x1, y1 } = bounds(stroke.flat());
+  const [a, b] = [stroke[0], stroke.at(-1)];
+  return Math.hypot(a[0] - b[0], a[1] - b[1]) < Math.max(30, 0.33 * Math.hypot(x1 - x0, y1 - y0));
+}
+
+/** Turns a stroke into a line for a mallet, or null if it is too short to run along. */
+export function lineFromStroke(stroke) {
+  let slack = 1.5, points;
+  do {
+    points = simplify(stroke, slack);
+    slack *= 1.3;
+  } while (points.length > MAX_POINTS / 2);
+  const poly = points.flat().map((v) => Math.max(-EDGE, Math.min(EDGE, Math.round(v))));
+  return canRun(poly) ? poly : null;
+}
+
+export function canRun(poly) {
+  let length = 0;
+  for (let i = 2; i < poly.length; i += 2) length += Math.hypot(poly[i] - poly[i - 2], poly[i + 1] - poly[i - 1]);
+  return length > 120;
+}
+
+/** Distance from a point to an outline, or to an open line. */
+export function distanceTo(poly, x, y, closed) {
+  let best = Infinity;
+  for (let i = closed ? 0 : 2; i < poly.length; i += 2) {
+    const j = (i + poly.length - 2) % poly.length;
+    const dx = poly[i] - poly[j], dy = poly[i + 1] - poly[j + 1];
+    const t = Math.max(0, Math.min(1, ((x - poly[j]) * dx + (y - poly[j + 1]) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(x - poly[j] - t * dx, y - poly[j + 1] - t * dy));
+  }
+  return best;
 }
 
 export function canRing(poly) {

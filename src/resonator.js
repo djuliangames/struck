@@ -8,6 +8,7 @@ class Resonator extends AudioWorkletProcessor {
   constructor() {
     super();
     this.drums = new Map();
+    this.due = []; // strikes waiting for their moment
     this.port.onmessage = ({ data }) => this[data.type]?.(data);
   }
 
@@ -24,9 +25,15 @@ class Resonator extends AudioWorkletProcessor {
     });
   }
 
-  strike({ id, levels }) {
+  /** With `at`, in audio-clock seconds, the strike waits until then. */
+  strike({ id, levels, at }) {
+    if (at > currentTime) { this.due.push({ id, levels, at }); return; }
     const d = this.drums.get(id);
     if (d) for (let m = 0; m < Math.min(d.re.length, levels.length); m++) d.re[m] += levels[m];
+  }
+
+  hush() {
+    this.due = [];
   }
 
   bow({ id, mode, level }) {
@@ -41,6 +48,14 @@ class Resonator extends AudioWorkletProcessor {
 
   process(_, [out]) {
     const left = out[0], right = out[1] ?? out[0], frames = left.length;
+    if (this.due.length) {
+      const end = currentTime + frames / sampleRate;
+      const now = this.due.filter((s) => s.at < end);
+      if (now.length) {
+        this.due = this.due.filter((s) => s.at >= end);
+        for (const { id, levels } of now) this.strike({ id, levels });
+      }
+    }
     this.mix = this.mix?.length === frames ? this.mix.fill(0) : new Float64Array(frames);
     for (const [id, d] of this.drums) {
       let sounding = false;

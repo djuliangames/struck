@@ -56,6 +56,11 @@ export class Sand {
     return true;
   }
 
+  move(dx, dy) {
+    for (let g = 0; g < this.count; g++) { this.x[g] += dx; this.y[g] += dy; }
+    this.thumps = [];
+  }
+
   /** The mallet lands: grains near it are knocked outwards for a moment. */
   thump(x, y, force) {
     this.thumps.push({ x, y, force, left: 0.13 });
@@ -78,7 +83,7 @@ export class Sand {
       if (m === lead) continue;
       // Quick partials jolt the grains harder than slow ones of the same energy.
       const power = (re[m] * re[m] + im[m] * im[m]) * (freq[m] / freq[0]);
-      if (power < 0.002) continue;
+      if (power < 0.004) continue;
       const at = m * n;
       for (let i = 0; i < n; i++) shake[i] += power * shapes[at + i] * shapes[at + i];
     }

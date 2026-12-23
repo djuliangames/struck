@@ -19,25 +19,34 @@
 <header>
   <h1>Struck</h1>
   <button id="question" type="button">Can you hear the shape of a drum?</button>
+  <button id="surprise" type="button">Surprise me</button>
   <div class="actions">
     <button id="undo" type="button" disabled>Undo</button>
-    <button id="remove" type="button" title="Remove the chosen drum">Remove</button>
+    <button id="remove" type="button" title="Remove the chosen drum or line">Remove</button>
     <button id="clear" type="button">Clear</button>
     <button id="share" type="button">Share</button>
   </div>
 </header>
 <main>
-  <canvas id="table" role="img" aria-label="A table of drums. Tap a drum to hit it, or draw a loop on the empty table to make a new one."></canvas>
+  <canvas id="table" role="img" aria-label="A table of drums. Tap a drum to hit it. Draw a loop on the empty table to add a drum, or a line for a mallet to run along."></canvas>
   <p id="note" role="status"></p>
 </main>
 <footer>
   <p id="pitch"><output id="hz"></output><output id="name"></output></p>
+  <div id="switches">
+    <button id="play" type="button" title="Space">Play</button>
+    <button id="record" type="button" title="Save a video of the table, with sound">Record</button>
+    <button id="tuned" type="button" aria-pressed="true" title="Tighten each drum until its lowest note is on one scale">In tune</button>
+  </div>
   <div id="strip">
     <canvas id="partials" tabindex="0" role="slider" aria-label="Partials: sound one frequency of the chosen drum" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"></canvas>
     <p>Hold a line to sound one partial and watch the sand.</p>
   </div>
-  <label>Tension <input id="tension" type="range" min="-12" max="12" step="1" value="0"></label>
+  <div id="sliders">
+  <label>Tempo <input id="tempo" type="range" min="50" max="180" step="1" value="96"></label>
+  <label>Tension <input id="tension" type="range" min="-24" max="12" step="1" value="0"></label>
   <label>Ring <input id="ring" type="range" min="-10" max="10" step="1" value="0"></label>
+  </div>
 </footer>
 <noscript>Struck needs JavaScript to work out how your drums sound.</noscript>
 </body>
