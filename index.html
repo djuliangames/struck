@@ -2,18 +2,31 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Struck</title>
 <meta name="description" content="Draw any shape, hit it, and hear what it would really sound like as a drum.">
-<style>
-  html { color-scheme: dark; background: #14110f; color: #e8dcc4; }
-  body { margin: 0; min-height: 100vh; display: grid; place-content: center; padding: 2rem; box-sizing: border-box; text-align: center; font: 1.125rem/1.5 Georgia, serif; }
-  h1 { margin: 0 0 .5rem; font-size: 3rem; font-weight: 400; }
-  p { margin: 0; max-width: 32ch; }
-</style>
+<meta name="theme-color" content="#101514">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="src/app.js"></script>
 </head>
 <body>
-<h1>Struck</h1>
-<p>Draw any shape, hit it, and hear it as a drum. Coming soon.</p>
+<header>
+  <h1>Struck</h1>
+  <div class="actions">
+    <button id="undo" type="button" disabled>Undo</button>
+    <button id="clear" type="button">Clear</button>
+  </div>
+</header>
+<main>
+  <canvas id="table" role="img" aria-label="A table of drums. Tap a drum to hit it, or draw a loop on the empty table to make a new one."></canvas>
+  <p id="note" role="status"></p>
+</main>
+<footer>
+  <p id="pitch"><output id="hz"></output><output id="name"></output></p>
+  <label>Tension <input id="tension" type="range" min="-12" max="12" step="1" value="0"></label>
+  <label>Ring <input id="ring" type="range" min="-10" max="10" step="1" value="0"></label>
+</footer>
+<noscript>Struck needs JavaScript to work out how your drums sound.</noscript>
 </body>
 </html>
